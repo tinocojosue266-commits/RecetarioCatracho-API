@@ -33,6 +33,9 @@ namespace Recetas.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ImagenRuta")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Ingredientes")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -43,6 +46,9 @@ namespace Recetas.Infrastructure.Migrations
 
                     b.Property<string>("Nombre")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("VideoRuta")
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");

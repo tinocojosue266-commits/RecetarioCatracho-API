@@ -164,5 +164,56 @@ namespace Recetas.Application
             _recetaRepository.Eliminar(id);
             return true;
         }
+
+
+        public string? ObtenerImagenRuta(int id)
+        {
+            var receta = _recetaRepository.ObtenerPorId(id);
+
+            return receta?.ImagenRuta;
+        }
+
+
+        public bool ActualizarImagenRuta(int id, string? ruta)
+        {
+            var receta = _recetaRepository.ObtenerPorId(id);
+
+            if (receta == null)
+            {
+                return false;
+            }
+
+            receta.ImagenRuta = ruta;
+
+            _recetaRepository.Actualizar(receta);
+
+            return true;
+        }
+
+
+        public string? ObtenerVideoRuta(int id)
+        {
+            var receta = _recetaRepository.ObtenerPorId(id);
+
+            return receta?.VideoRuta;
+        }
+
+        public bool ActualizarVideoRuta(int id, string? ruta)
+        {
+            var receta = _recetaRepository.ObtenerPorId(id);
+
+            if (receta == null)
+            {
+                return false;
+            }
+
+            receta.VideoRuta = ruta;
+
+            _recetaRepository.Actualizar(receta);
+
+            return true;
+        }
+
+
     }
 }

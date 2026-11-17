@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
+﻿
 namespace Recetas.Domain
 {
     public class Receta
@@ -15,5 +12,12 @@ namespace Recetas.Domain
         public string Ingredientes { get; set; } = string.Empty;
 
         public string Instrucciones { get; set; } = string.Empty;
+
+        // Ruta donde se almacena la imagen
+        public string? ImagenRuta { get; set; }
+
+        // Ruta donde se almacena el video
+        public string? VideoRuta { get; set; }
     }
 }
+
