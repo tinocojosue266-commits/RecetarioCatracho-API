@@ -1,4 +1,5 @@
-﻿using Recetas.Application.DTOs;
+﻿
+using Recetas.Application.DTOs;
 using Recetas.Domain;
 
 namespace Recetas.Application
@@ -12,18 +13,44 @@ namespace Recetas.Application
             _recetaRepository = recetaRepository;
         }
 
-        public List<RecetaRespuestaDto> ObtenerTodas()
+        private static Dificultad ConvertirDificultad(string? dificultad)
         {
-            var recetas = _recetaRepository.ObtenerTodas();
+            if (Enum.TryParse<Dificultad>(
+                dificultad,
+                true,
+                out var resultado) &&
+                Enum.IsDefined(typeof(Dificultad), resultado))
+            {
+                return resultado;
+            }
 
-            return recetas.Select(r => new RecetaRespuestaDto
+            return Dificultad.Media;
+        }
+
+        private static RecetaRespuestaDto ConvertirRespuesta(Receta r)
+        {
+            return new RecetaRespuestaDto
             {
                 Id = r.Id,
                 Nombre = r.Nombre,
-                Descripcion = r.Descripcion,
+                Descripcion = r.Descripcion ?? string.Empty,
                 Ingredientes = r.Ingredientes,
-                Instrucciones = r.Instrucciones
-            }).ToList();
+                Instrucciones = r.Instrucciones,
+                CategoriaId = r.CategoriaId,
+                Dificultad = r.Dificultad.ToString(),
+                TiempoPreparacionMin = r.TiempoPreparacionMin,
+                Porciones = r.Porciones,
+                ImagenRuta = r.ImagenRuta,
+                VideoRuta = r.VideoRuta
+            };
+        }
+
+        public List<RecetaRespuestaDto> ObtenerTodas()
+        {
+            return _recetaRepository
+                .ObtenerTodas()
+                .Select(ConvertirRespuesta)
+                .ToList();
         }
 
         public List<RecetaRespuestaDto> Buscar(
@@ -32,16 +59,18 @@ namespace Recetas.Application
             int pagina = 1,
             int tamanioPagina = 10)
         {
-            var recetas = _recetaRepository.ObtenerTodas().AsQueryable();
+            var recetas = _recetaRepository
+                .ObtenerTodas()
+                .AsQueryable();
 
-            // Buscar por nombre
             if (!string.IsNullOrWhiteSpace(buscar))
             {
                 recetas = recetas.Where(r =>
-                    r.Nombre.Contains(buscar, StringComparison.OrdinalIgnoreCase));
+                    r.Nombre.Contains(
+                        buscar,
+                        StringComparison.OrdinalIgnoreCase));
             }
 
-            // Filtrar por ingrediente
             if (!string.IsNullOrWhiteSpace(ingrediente))
             {
                 recetas = recetas.Where(r =>
@@ -50,30 +79,19 @@ namespace Recetas.Application
                         StringComparison.OrdinalIgnoreCase));
             }
 
-            // Evitar valores incorrectos
             if (pagina < 1)
-            {
                 pagina = 1;
-            }
 
             if (tamanioPagina < 1)
-            {
                 tamanioPagina = 10;
-            }
 
-            // Aplicar paginación
             recetas = recetas
                 .Skip((pagina - 1) * tamanioPagina)
                 .Take(tamanioPagina);
 
-            return recetas.Select(r => new RecetaRespuestaDto
-            {
-                Id = r.Id,
-                Nombre = r.Nombre,
-                Descripcion = r.Descripcion,
-                Ingredientes = r.Ingredientes,
-                Instrucciones = r.Instrucciones
-            }).ToList();
+            return recetas
+                .Select(ConvertirRespuesta)
+                .ToList();
         }
 
         public RecetaRespuestaDto? ObtenerPorId(int id)
@@ -81,27 +99,23 @@ namespace Recetas.Application
             var receta = _recetaRepository.ObtenerPorId(id);
 
             if (receta == null)
-            {
                 return null;
-            }
 
-            return new RecetaRespuestaDto
-            {
-                Id = receta.Id,
-                Nombre = receta.Nombre,
-                Descripcion = receta.Descripcion,
-                Ingredientes = receta.Ingredientes,
-                Instrucciones = receta.Instrucciones
-            };
+            return ConvertirRespuesta(receta);
         }
 
-        public bool ExisteNombre(string nombre, int? idExcluir = null)
+        public bool ExisteNombre(
+            string nombre,
+            int? idExcluir = null)
         {
             var recetas = _recetaRepository.ObtenerTodas();
 
             return recetas.Any(r =>
-                r.Nombre.Equals(nombre, StringComparison.OrdinalIgnoreCase) &&
-                (!idExcluir.HasValue || r.Id != idExcluir.Value));
+                r.Nombre.Equals(
+                    nombre,
+                    StringComparison.OrdinalIgnoreCase) &&
+                (!idExcluir.HasValue ||
+                 r.Id != idExcluir.Value));
         }
 
         public RecetaRespuestaDto Agregar(CrearRecetaDto dto)
@@ -111,45 +125,41 @@ namespace Recetas.Application
                 Nombre = dto.Nombre,
                 Descripcion = dto.Descripcion,
                 Ingredientes = dto.Ingredientes,
-                Instrucciones = dto.Instrucciones
+                Instrucciones = dto.Instrucciones,
+                CategoriaId = dto.CategoriaId,
+                Dificultad = ConvertirDificultad(dto.Dificultad),
+                TiempoPreparacionMin = dto.TiempoPreparacionMin,
+                Porciones = dto.Porciones
             };
 
             _recetaRepository.Agregar(receta);
 
-            return new RecetaRespuestaDto
-            {
-                Id = receta.Id,
-                Nombre = receta.Nombre,
-                Descripcion = receta.Descripcion,
-                Ingredientes = receta.Ingredientes,
-                Instrucciones = receta.Instrucciones
-            };
+            return ConvertirRespuesta(receta);
         }
 
-        public RecetaRespuestaDto? Actualizar(int id, ActualizarRecetaDto dto)
+        public RecetaRespuestaDto? Actualizar(
+            int id,
+            ActualizarRecetaDto dto)
         {
             var receta = _recetaRepository.ObtenerPorId(id);
 
             if (receta == null)
-            {
                 return null;
-            }
 
             receta.Nombre = dto.Nombre;
             receta.Descripcion = dto.Descripcion;
             receta.Ingredientes = dto.Ingredientes;
             receta.Instrucciones = dto.Instrucciones;
+            receta.CategoriaId = dto.CategoriaId;
+            receta.Dificultad =
+                ConvertirDificultad(dto.Dificultad);
+            receta.TiempoPreparacionMin =
+                dto.TiempoPreparacionMin;
+            receta.Porciones = dto.Porciones;
 
             _recetaRepository.Actualizar(receta);
 
-            return new RecetaRespuestaDto
-            {
-                Id = receta.Id,
-                Nombre = receta.Nombre,
-                Descripcion = receta.Descripcion,
-                Ingredientes = receta.Ingredientes,
-                Instrucciones = receta.Instrucciones
-            };
+            return ConvertirRespuesta(receta);
         }
 
         public bool Eliminar(int id)
@@ -157,14 +167,12 @@ namespace Recetas.Application
             var receta = _recetaRepository.ObtenerPorId(id);
 
             if (receta == null)
-            {
                 return false;
-            }
 
             _recetaRepository.Eliminar(id);
+
             return true;
         }
-
 
         public string? ObtenerImagenRuta(int id)
         {
@@ -173,15 +181,12 @@ namespace Recetas.Application
             return receta?.ImagenRuta;
         }
 
-
         public bool ActualizarImagenRuta(int id, string? ruta)
         {
             var receta = _recetaRepository.ObtenerPorId(id);
 
             if (receta == null)
-            {
                 return false;
-            }
 
             receta.ImagenRuta = ruta;
 
@@ -189,7 +194,6 @@ namespace Recetas.Application
 
             return true;
         }
-
 
         public string? ObtenerVideoRuta(int id)
         {
@@ -203,9 +207,7 @@ namespace Recetas.Application
             var receta = _recetaRepository.ObtenerPorId(id);
 
             if (receta == null)
-            {
                 return false;
-            }
 
             receta.VideoRuta = ruta;
 
@@ -213,7 +215,5 @@ namespace Recetas.Application
 
             return true;
         }
-
-
     }
 }

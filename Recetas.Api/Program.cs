@@ -1,4 +1,3 @@
-
 using System.IO;
 using Microsoft.EntityFrameworkCore;
 using Recetas.Api.Middleware;
@@ -8,6 +7,9 @@ using Recetas.Infrastructure;
 using Recetas.Infrastructure.Almacenamiento;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Configurar la API para aceptar conexiones desde la red local
+builder.WebHost.UseUrls("http://0.0.0.0:5162");
 
 // Configuración de controladores
 builder.Services.AddControllers();
@@ -51,7 +53,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// Redireccionar a HTTPS solamente fuera del entorno de desarrollo
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 

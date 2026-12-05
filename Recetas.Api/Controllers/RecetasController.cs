@@ -1,12 +1,12 @@
-﻿
+﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Recetas.Application;
+using Recetas.Application.DTOs;
+using Recetas.Domain;
+using Recetas.Infrastructure.Almacenamiento;
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using Recetas.Application;
-using Recetas.Application.DTOs;
-using Recetas.Infrastructure.Almacenamiento;
 
 namespace Recetas.Api.Controllers
 {
@@ -59,10 +59,19 @@ namespace Recetas.Api.Controllers
             return Ok(receta);
         }
 
+
         // POST: api/recetas
         [HttpPost]
-        public IActionResult Agregar(CrearRecetaDto dto)
+        public IActionResult Agregar([FromBody] CrearRecetaDto dto)
         {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    mensaje = "Los datos de la receta son obligatorios."
+                });
+            }
+
             if (_recetaService.ExisteNombre(dto.Nombre))
             {
                 return Conflict(new
@@ -71,20 +80,43 @@ namespace Recetas.Api.Controllers
                 });
             }
 
-            var receta = _recetaService.Agregar(dto);
+            RecetaRespuestaDto receta;
 
-            return CreatedAtAction(
-                nameof(ObtenerPorId),
-                new { id = receta.Id },
+            try
+            {
+                receta = _recetaService.Agregar(dto);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    mensaje = "No se pudo registrar la receta.",
+                    detalle = ex.InnerException?.Message ?? ex.Message
+                });
+            }
+
+            return Created(
+                $"/api/Recetas/{receta.Id}",
                 receta);
         }
 
-        // PUT: api/recetas/1
+
+
+        // PUT: api/recetas/30
         [HttpPut("{id}")]
         public IActionResult Actualizar(
             int id,
-            ActualizarRecetaDto dto)
+            [FromBody] ActualizarRecetaDto dto)
         {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    mensaje = "Los datos de la receta son obligatorios."
+                });
+            }
+
+            // Verificar que la receta exista
             var recetaExistente = _recetaService.ObtenerPorId(id);
 
             if (recetaExistente == null)
@@ -95,6 +127,7 @@ namespace Recetas.Api.Controllers
                 });
             }
 
+            // Verificar que no exista otra receta con el mismo nombre
             if (_recetaService.ExisteNombre(dto.Nombre, id))
             {
                 return Conflict(new
@@ -103,10 +136,32 @@ namespace Recetas.Api.Controllers
                 });
             }
 
-            _recetaService.Actualizar(id, dto);
+            try
+            {
+                var recetaActualizada =
+                    _recetaService.Actualizar(id, dto);
 
-            return NoContent();
+                if (recetaActualizada == null)
+                {
+                    return NotFound(new
+                    {
+                        mensaje = "No se pudo actualizar la receta."
+                    });
+                }
+
+                return Ok(recetaActualizada);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    mensaje = "Ocurrió un error al actualizar la receta.",
+                    detalle = ex.InnerException?.Message ?? ex.Message
+                });
+            }
         }
+
+
 
         // DELETE: api/recetas/1
         // Elimina la receta, su imagen y su video
@@ -148,12 +203,23 @@ namespace Recetas.Api.Controllers
             return NoContent();
         }
 
+
+
+
         // PUT: api/recetas/1/imagen-base64
         [HttpPut("{id}/imagen-base64")]
         public async Task<IActionResult> SubirImagenBase64(
             int id,
             [FromBody] ImagenBase64Dto dto)
         {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    mensaje = "Debe proporcionar los datos de la imagen."
+                });
+            }
+
             var receta = _recetaService.ObtenerPorId(id);
 
             if (receta == null)
@@ -172,7 +238,7 @@ namespace Recetas.Api.Controllers
                 });
             }
 
-            string base64 = dto.ImagenBase64;
+            string base64 = dto.ImagenBase64.Trim();
 
             // Permitir Base64 puro o URI de datos
             if (base64.StartsWith(
@@ -234,7 +300,7 @@ namespace Recetas.Api.Controllers
                 });
             }
 
-            // Identificar el formato real
+            // Identificar el formato real de la imagen
             string extension;
 
             if (contenido.Length >= 3 &&
@@ -276,32 +342,49 @@ namespace Recetas.Api.Controllers
                 });
             }
 
-            // Obtener la ruta anterior
             string rutaAnterior =
                 _recetaService.ObtenerImagenRuta(id) ?? string.Empty;
 
-            // Guardar la nueva imagen
-            string nuevaRuta =
-                await _archivoService.GuardarArchivoAsync(
+            string nuevaRuta = string.Empty;
+
+            try
+            {
+                // Guardar la nueva imagen en el servidor
+                nuevaRuta = await _archivoService.GuardarArchivoAsync(
                     contenido,
                     "imagenes",
                     extension);
 
-            bool actualizado =
-                _recetaService.ActualizarImagenRuta(id, nuevaRuta);
+                bool actualizado =
+                    _recetaService.ActualizarImagenRuta(id, nuevaRuta);
 
-            if (!actualizado)
-            {
-                _archivoService.EliminarArchivo(nuevaRuta);
-
-                return NotFound(new
+                if (!actualizado)
                 {
-                    mensaje = "No se pudo actualizar la receta."
+                    _archivoService.EliminarArchivo(nuevaRuta);
+
+                    return NotFound(new
+                    {
+                        mensaje = "No se pudo actualizar la ruta de la imagen."
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!string.IsNullOrWhiteSpace(nuevaRuta))
+                {
+                    _archivoService.EliminarArchivo(nuevaRuta);
+                }
+
+                return StatusCode(500, new
+                {
+                    mensaje = "Ocurrió un error al guardar la imagen.",
+                    detalle = ex.InnerException?.Message ?? ex.Message
                 });
             }
 
-            // Eliminar la imagen anterior
-            if (!string.IsNullOrWhiteSpace(rutaAnterior))
+            // Eliminar la imagen anterior después de actualizar la receta
+            if (!string.IsNullOrWhiteSpace(rutaAnterior) &&
+                rutaAnterior != nuevaRuta)
             {
                 _archivoService.EliminarArchivo(rutaAnterior);
             }
@@ -312,6 +395,177 @@ namespace Recetas.Api.Controllers
                 imagen = nuevaRuta
             });
         }
+
+
+
+
+        // PUT: api/recetas/1/imagen
+        // Carga de imagen mediante multipart/form-data
+        [HttpPut("{id}/imagen")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6 * 1024 * 1024)]
+        public async Task<IActionResult> SubirImagen(
+            int id,
+            IFormFile archivo)
+        {
+            var receta = _recetaService.ObtenerPorId(id);
+
+            if (receta == null)
+            {
+                return NotFound(new
+                {
+                    mensaje = "Receta no encontrada."
+                });
+            }
+
+            if (archivo == null || archivo.Length == 0)
+            {
+                return BadRequest(new
+                {
+                    mensaje = "Debe seleccionar una imagen."
+                });
+            }
+
+            const long tamanoMaximo = 5 * 1024 * 1024;
+
+            if (archivo.Length > tamanoMaximo)
+            {
+                return StatusCode(413, new
+                {
+                    mensaje = "La imagen supera el tamaño máximo de 5 MB."
+                });
+            }
+
+            string extensionOriginal =
+                Path.GetExtension(archivo.FileName).ToLowerInvariant();
+
+            string tipoContenido =
+                archivo.ContentType?.ToLowerInvariant() ?? string.Empty;
+
+            byte[] contenido;
+
+            using (var memoria = new MemoryStream())
+            {
+                await archivo.CopyToAsync(memoria);
+                contenido = memoria.ToArray();
+            }
+
+            string extensionDetectada;
+
+            // Validar la firma real del archivo
+            if (contenido.Length >= 3 &&
+                contenido[0] == 0xFF &&
+                contenido[1] == 0xD8 &&
+                contenido[2] == 0xFF)
+            {
+                extensionDetectada = ".jpg";
+            }
+            else if (contenido.Length >= 8 &&
+                contenido[0] == 0x89 &&
+                contenido[1] == 0x50 &&
+                contenido[2] == 0x4E &&
+                contenido[3] == 0x47 &&
+                contenido[4] == 0x0D &&
+                contenido[5] == 0x0A &&
+                contenido[6] == 0x1A &&
+                contenido[7] == 0x0A)
+            {
+                extensionDetectada = ".png";
+            }
+            else if (contenido.Length >= 12 &&
+                contenido[0] == 0x52 &&
+                contenido[1] == 0x49 &&
+                contenido[2] == 0x46 &&
+                contenido[3] == 0x46 &&
+                contenido[8] == 0x57 &&
+                contenido[9] == 0x45 &&
+                contenido[10] == 0x42 &&
+                contenido[11] == 0x50)
+            {
+                extensionDetectada = ".webp";
+            }
+            else
+            {
+                return StatusCode(415, new
+                {
+                    mensaje = "Formato no permitido. Utilice JPG, PNG o WebP."
+                });
+            }
+
+            bool formatoCorrecto =
+                (extensionDetectada == ".jpg" &&
+                 (extensionOriginal == ".jpg" || extensionOriginal == ".jpeg") &&
+                 tipoContenido == "image/jpeg")
+                ||
+                (extensionDetectada == ".png" &&
+                 extensionOriginal == ".png" &&
+                 tipoContenido == "image/png")
+                ||
+                (extensionDetectada == ".webp" &&
+                 extensionOriginal == ".webp" &&
+                 tipoContenido == "image/webp");
+
+            if (!formatoCorrecto)
+            {
+                return StatusCode(415, new
+                {
+                    mensaje = "La extensión, el MIME y el contenido de la imagen no coinciden."
+                });
+            }
+
+            string? rutaAnterior =
+                _recetaService.ObtenerImagenRuta(id);
+
+            string nuevaRuta = string.Empty;
+
+            try
+            {
+                nuevaRuta = await _archivoService.GuardarArchivoAsync(
+                    contenido,
+                    "imagenes",
+                    extensionDetectada);
+
+                bool actualizado =
+                    _recetaService.ActualizarImagenRuta(id, nuevaRuta);
+
+                if (!actualizado)
+                {
+                    _archivoService.EliminarArchivo(nuevaRuta);
+
+                    return NotFound(new
+                    {
+                        mensaje = "No se pudo actualizar la ruta de la imagen."
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!string.IsNullOrWhiteSpace(nuevaRuta))
+                {
+                    _archivoService.EliminarArchivo(nuevaRuta);
+                }
+
+                return StatusCode(500, new
+                {
+                    mensaje = "Ocurrió un error al guardar la imagen.",
+                    detalle = ex.InnerException?.Message ?? ex.Message
+                });
+            }
+
+            // Eliminar la imagen anterior después de guardar la nueva
+            if (!string.IsNullOrWhiteSpace(rutaAnterior) &&
+                rutaAnterior != nuevaRuta)
+            {
+                _archivoService.EliminarArchivo(rutaAnterior);
+            }
+
+            return Ok(new
+            {
+                mensaje = "Imagen guardada correctamente.",
+                imagen = nuevaRuta
+            });
+        }
+
 
         // GET: api/recetas/1/imagen
         [HttpGet("{id}/imagen")]
@@ -406,16 +660,14 @@ namespace Recetas.Api.Controllers
             return NoContent();
         }
 
-        // POST: api/recetas/1/video
-        [HttpPost("{id}/video")]
+        // PUT: api/recetas/1/video
+        [HttpPut("{id}/video")]
         [Consumes("multipart/form-data")]
         [RequestSizeLimit(31 * 1024 * 1024)]
 
         public async Task<IActionResult> SubirVideo(
             int id,
             IFormFile archivo)
-
-
         {
             var receta = _recetaService.ObtenerPorId(id);
 
@@ -554,6 +806,60 @@ namespace Recetas.Api.Controllers
                 rutaCompleta,
                 "video/mp4",
                 enableRangeProcessing: true);
+        }
+
+        // DELETE: api/recetas/1/video
+        [HttpDelete("{id}/video")]
+        public IActionResult EliminarVideo(int id)
+        {
+            var receta = _recetaService.ObtenerPorId(id);
+
+            if (receta == null)
+            {
+                return NotFound(new
+                {
+                    mensaje = "Receta no encontrada."
+                });
+            }
+
+            string? rutaVideo =
+                _recetaService.ObtenerVideoRuta(id);
+
+            if (string.IsNullOrWhiteSpace(rutaVideo))
+            {
+                return NotFound(new
+                {
+                    mensaje = "La receta no tiene un video."
+                });
+            }
+
+            // Quitar primero la ruta de la base de datos
+            bool actualizado =
+                _recetaService.ActualizarVideoRuta(id, null);
+
+            if (!actualizado)
+            {
+                return StatusCode(500, new
+                {
+                    mensaje = "No se pudo eliminar la ruta del video."
+                });
+            }
+
+            // Eliminar el archivo físico
+            try
+            {
+                _archivoService.EliminarArchivo(rutaVideo);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    mensaje = "El video se desvinculó de la receta, pero no se pudo eliminar el archivo físico.",
+                    detalle = ex.Message
+                });
+            }
+
+            return NoContent();
         }
     }
 }
